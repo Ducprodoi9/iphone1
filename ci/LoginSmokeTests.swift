@@ -20,32 +20,43 @@ final class LoginSmokeTests: XCTestCase {
         XCTAssertEqual(json["success"] as? Bool, false)
     }
 
-    func testCleanLaunchAndInvalidLogin() throws {
+    func testCleanLaunchAndDedicatedReviewLogin() throws {
         continueAfterFailure = false
+        let credentials = ProcessInfo.processInfo.environment
+        let reviewLogin = try XCTUnwrap(credentials["REVIEW_LOGIN"])
+        let reviewPassword = try XCTUnwrap(credentials["REVIEW_PASSWORD"])
+        XCTAssertEqual(reviewLogin, "apple-review-20261216@nguyenron.com")
+        XCTAssertGreaterThanOrEqual(reviewPassword.count, 20)
         let app = XCUIApplication()
         app.launch()
         let login = app.webViews.textFields.firstMatch
         XCTAssertTrue(login.waitForExistence(timeout: 30), "Bundled native app must show login")
         attach(app, "cold-launch-portrait")
         login.tap()
-        login.typeText(nonexistentLogin)
+        login.typeText(reviewLogin)
         let password = app.webViews.secureTextFields.firstMatch
         XCTAssertTrue(password.exists)
         password.tap()
-        password.typeText("deliberately-invalid-smoke-password")
+        password.typeText(reviewPassword)
         let submit = app.webViews.buttons["Einloggen"]
         XCTAssertTrue(submit.exists)
         submit.tap()
-        let rejected = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Sai tài khoản")).firstMatch
-        let received = rejected.waitForExistence(timeout: 65)
-        attach(app, "login-response")
-        XCTAssertTrue(received, "A nonexistent account must reach the server and show credential rejection; Load failed indicates transport failure")
+        let learn = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "Lernen")).firstMatch
+        let received = learn.waitForExistence(timeout: 65)
+        attach(app, "dedicated-review-login-result")
+        XCTAssertTrue(received, "The dedicated multi-device account must reach the real native app home screen")
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .landscapeLeft
-            XCTAssertTrue(submit.waitForExistence(timeout: 10))
-            attach(app, "ipad-landscape")
+            XCTAssertTrue(learn.waitForExistence(timeout: 10))
+            attach(app, "ipad-home-landscape")
             XCUIDevice.shared.orientation = .portrait
         }
+        let ai = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "KI-Lernassistent")).firstMatch
+        XCTAssertTrue(ai.waitForExistence(timeout: 25))
+        ai.tap()
+        let free = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "KI kostenlos")).firstMatch
+        XCTAssertTrue(free.waitForExistence(timeout: 25), "AI quota screen must clearly describe free access")
+        attach(app, "free-ai-quota")
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

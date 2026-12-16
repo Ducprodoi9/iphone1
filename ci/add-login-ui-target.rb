@@ -1,4 +1,5 @@
 require 'xcodeproj'
+require 'json'
 root = File.expand_path('..', __dir__)
 path = File.join(root, 'ios/FuehrerscheinVietDuc/FuehrerscheinVietDuc.xcodeproj')
 project = Xcodeproj::Project.open(path)
@@ -22,5 +23,14 @@ project.save
 scheme_path = File.join(path, 'xcshareddata/xcschemes/FuehrerscheinVietDuc.xcscheme')
 scheme = Xcodeproj::XCScheme.new(scheme_path)
 scheme.add_test_target(target)
+if ENV['REVIEW_CREDENTIALS_PATH']
+  credentials = JSON.parse(File.read(ENV.fetch('REVIEW_CREDENTIALS_PATH')))
+  raise 'Refusing non-review student' unless credentials['login'] == 'apple-review-20261216@nguyenron.com'
+  scheme.test_action.should_use_launch_scheme_args_env = false
+  scheme.test_action.environment_variables = Xcodeproj::XCScheme::EnvironmentVariables.new([
+    { :key => 'REVIEW_LOGIN', :value => credentials.fetch('login') },
+    { :key => 'REVIEW_PASSWORD', :value => credentials.fetch('password') }
+  ])
+end
 scheme.save_as(path, 'FuehrerscheinVietDuc', true)
 puts 'Added UI target only in ephemeral CI checkout'

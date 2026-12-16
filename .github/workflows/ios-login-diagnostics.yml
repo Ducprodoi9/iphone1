@@ -5,10 +5,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: native-login-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   login-smoke:
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPad, iPhone]
+    env:
+      REVIEW_CREDENTIALS_PATH: ${{ runner.temp }}/review-login-private.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,50 +38,71 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
           npm run build:ios
+      - name: Read only the dedicated demo from the new app review record
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node ci/read-review-login.mjs
       - name: Add isolated UI test target
         run: |
           gem install xcodeproj -v 1.27.0 --no-document
           ruby ci/add-login-ui-target.rb
-      - name: Choose one available iPhone and iPad
+      - name: Choose available simulator
+        env:
+          DEVICE_KIND: ${{ matrix.device }}
         run: |
           python3 - <<'PY'
           import json,subprocess,os
-          devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
-          rows=[d for group in devices.values() for d in group if d.get('isAvailable')]
-          with open(os.environ['GITHUB_ENV'],'a') as env:
-              for key,prefix in [('IPHONE_UDID','iPhone'),('IPAD_UDID','iPad')]:
-                  candidates=[d for d in rows if d['name'].startswith(prefix)]
-                  if not candidates: raise SystemExit('Missing '+prefix+' simulator')
-                  selected=next((d for d in candidates if 'Air' in d['name'] and '11' in d['name']),candidates[0])
-                  env.write(key+'='+selected['udid']+'\n')
-                  print(key,selected['name'],selected['udid'])
+          kind=os.environ['DEVICE_KIND']
+          types=json.loads(subprocess.check_output(['xcrun','simctl','list','devicetypes','-j']))['devicetypes']
+          preferred='iPad Air 11-inch (M3)' if kind=='iPad' else 'iPhone 16 Pro Max'
+          chosen=next((d for d in types if d['name']==preferred),None)
+          if chosen is None: chosen=next(d for d in types if d['name'].startswith(kind))
+          runtimes=json.loads(subprocess.check_output(['xcrun','simctl','list','runtimes','-j']))['runtimes']
+          available=[r for r in runtimes if r.get('isAvailable') and '.iOS-' in r['identifier']]
+          runtime=max(available,key=lambda r:tuple(int(x) for x in r['version'].split('.')))
+          udid=subprocess.check_output(['xcrun','simctl','create','Native-Review-'+kind,chosen['identifier'],runtime['identifier']]).decode().strip()
+          with open(os.environ['GITHUB_ENV'],'a') as env: env.write('DEVICE_UDID='+udid+'\n')
+          print('Native review device:',chosen['name'],'OS:',runtime['version'],'UDID:',udid)
           PY
-      - name: Test native app on iPad
+      - name: Test clean native app with dedicated review account
+        timeout-minutes: 12
         run: >-
           xcodebuild test
           -project ios/FuehrerscheinVietDuc/FuehrerscheinVietDuc.xcodeproj
           -scheme FuehrerscheinVietDuc -configuration Release
-          -destination "platform=iOS Simulator,id=$IPAD_UDID"
+          -destination "platform=iOS Simulator,id=$DEVICE_UDID"
           -derivedDataPath "$RUNNER_TEMP/login-derived"
-          -resultBundlePath "$RUNNER_TEMP/ipad-login.xcresult"
+          -resultBundlePath "$RUNNER_TEMP/native-login.xcresult"
+          -parallel-testing-enabled NO
           CODE_SIGNING_ALLOWED=NO
-      - name: Test native app on iPhone
-        if: always() && env.IPHONE_UDID != ''
-        run: >-
-          xcodebuild test
-          -project ios/FuehrerscheinVietDuc/FuehrerscheinVietDuc.xcodeproj
-          -scheme FuehrerscheinVietDuc -configuration Release
-          -destination "platform=iOS Simulator,id=$IPHONE_UDID"
-          -derivedDataPath "$RUNNER_TEMP/login-derived"
-          -resultBundlePath "$RUNNER_TEMP/iphone-login.xcresult"
-          CODE_SIGNING_ALLOWED=NO
-      - name: Keep native test results
+      - name: Export screenshots and sanitized summary only
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/login-public-artifacts"
+          if [ -d "$RUNNER_TEMP/native-login.xcresult" ]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/native-login.xcresult" --output-path "$RUNNER_TEMP/login-public-artifacts" || true
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/native-login.xcresult" > "$RUNNER_TEMP/login-summary-private.json" || true
+          fi
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          summary=(root/'login-summary-private.json').read_text() if (root/'login-summary-private.json').exists() else 'No result bundle produced'
+          creds=Path(os.environ['REVIEW_CREDENTIALS_PATH'])
+          if creds.exists():
+              for secret in json.loads(creds.read_text()).values(): summary=summary.replace(secret,'[REDACTED]')
+          out=root/'login-public-artifacts'
+          for p in out.rglob('*'):
+              if p.is_file() and p.suffix.lower()!='.png': p.unlink()
+          (out/'summary.txt').write_text(summary)
+          PY
+      - name: Keep safe native results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-login-diagnostics
-          path: |
-            ${{ runner.temp }}/ipad-login.xcresult
-            ${{ runner.temp }}/iphone-login.xcresult
+          name: native-login-${{ matrix.device }}
+          path: ${{ runner.temp }}/login-public-artifacts
           if-no-files-found: ignore
           retention-days: 7
