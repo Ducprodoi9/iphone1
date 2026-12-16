@@ -16,8 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPad, iPhone]
-    env:
-      REVIEW_CREDENTIALS_PATH: ${{ runner.temp }}/review-login-private.json
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +36,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
           npm run build:ios
+      - name: Set private review credential path
+        run: echo "REVIEW_CREDENTIALS_PATH=$RUNNER_TEMP/review-login-private.json" >> "$GITHUB_ENV"
       - name: Read only the dedicated demo from the new app review record
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

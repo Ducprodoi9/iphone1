@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { api, getDeviceId, isAuthError } from './api';
@@ -224,17 +224,29 @@ function Login({ onOk }: { onOk: ()=>void }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
 
   async function submit() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    setErr('');
     try {
       const d = await api('login.php', {
         method: 'POST',
-        body: JSON.stringify({ login, password, device_id: getDeviceId(), device_label: navigator.userAgent.slice(0, 80) })
+        body: JSON.stringify({ login: login.trim(), password, device_id: getDeviceId(), device_label: navigator.userAgent.slice(0, 80) })
       });
+      if (typeof d.token !== 'string' || !d.token.trim()) {
+        throw new Error(tx('Ungültige Anmeldeantwort. Bitte erneut versuchen.', 'Máy chủ trả về thông tin đăng nhập không hợp lệ. Vui lòng thử lại.'));
+      }
       localStorage.setItem('token', d.token);
       onOk();
     } catch (e:any) {
       setErr(e.message);
+    } finally {
+      submitting.current = false;
+      setPending(false);
     }
   }
 
@@ -245,10 +257,10 @@ function Login({ onOk }: { onOk: ()=>void }) {
       <p>{tx('Theorie lernen für Klasse B', 'Lý thuyết lái xe hạng B')}</p>
       {err && <div className="error">{err}</div>}
       <label>{tx('E-Mail / Telefonnummer', 'Email / Số điện thoại')}</label>
-      <input value={login} onChange={e=>setLogin(e.target.value)} />
+      <input value={login} onChange={e=>setLogin(e.target.value)} autoCapitalize="none" autoCorrect="off" autoComplete="username" disabled={pending} />
       <label>{tx('Passwort', 'Mật khẩu')}</label>
-      <input type="password" value={password} onChange={e=>setPassword(e.target.value)} />
-      <button type="button" className="primary" onClick={submit}>{tx('Einloggen', 'Đăng nhập')}</button>
+      <input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password" disabled={pending} />
+      <button type="button" className="primary" onClick={submit} disabled={pending} aria-busy={pending}>{pending ? tx('Anmeldung…', 'Đang đăng nhập…') : tx('Einloggen', 'Đăng nhập')}</button>
       <div className="hint">{tx('Der Zugang wird von der Verwaltung bereitgestellt. In der App gibt es keine Käufe.', 'Tài khoản do quản trị viên cấp. Ứng dụng không có chức năng mua hàng hoặc thanh toán.')}<br/>{tx('Wenn Ihr Gerät nicht freigegeben ist, kontaktieren Sie die Verwaltung.', 'Nếu thiết bị chưa được cấp quyền, hãy liên hệ quản trị.')}</div>
     </main>
   );
