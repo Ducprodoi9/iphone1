@@ -11,6 +11,7 @@ file = group.new_file(File.join(root, 'ci/LoginSmokeTests.swift'))
 target.source_build_phase.add_file_reference(file)
 target.build_configurations.each do |configuration|
   configuration.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.ronnguyen.fuehrerscheinvietduc.public.smoketests'
+  configuration.build_settings['PRODUCT_NAME'] = 'LoginSmokeTests'
   configuration.build_settings['SWIFT_VERSION'] = '5.0'
   configuration.build_settings['GENERATE_INFOPLIST_FILE'] = 'YES'
   configuration.build_settings['TEST_TARGET_NAME'] = app.name
