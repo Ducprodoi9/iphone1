@@ -1,0 +1,78 @@
+name: Native iPhone and iPad login diagnostics
+on:
+  push:
+    branches: ['codex/ios-login-review-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  login-smoke:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile-app-source/package-lock.json
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Inspect installed Xcode and simulator runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+      - name: Build bundled frontend and run regression checks
+        working-directory: mobile-app-source
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build:ios
+      - name: Add isolated UI test target
+        run: |
+          gem install xcodeproj -v 1.27.0 --no-document
+          ruby ci/add-login-ui-target.rb
+      - name: Choose one available iPhone and iPad
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,os
+          devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','-j']))['devices']
+          rows=[d for group in devices.values() for d in group if d.get('isAvailable')]
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              for key,prefix in [('IPHONE_UDID','iPhone'),('IPAD_UDID','iPad')]:
+                  candidates=[d for d in rows if d['name'].startswith(prefix)]
+                  if not candidates: raise SystemExit('Missing '+prefix+' simulator')
+                  selected=next((d for d in candidates if 'Air' in d['name'] and '11' in d['name']),candidates[0])
+                  env.write(key+'='+selected['udid']+'\n')
+                  print(key,selected['name'],selected['udid'])
+          PY
+      - name: Test native app on iPad
+        run: >-
+          xcodebuild test
+          -project ios/FuehrerscheinVietDuc/FuehrerscheinVietDuc.xcodeproj
+          -scheme FuehrerscheinVietDuc -configuration Release
+          -destination "platform=iOS Simulator,id=$IPAD_UDID"
+          -derivedDataPath "$RUNNER_TEMP/login-derived"
+          -resultBundlePath "$RUNNER_TEMP/ipad-login.xcresult"
+          CODE_SIGNING_ALLOWED=NO
+      - name: Test native app on iPhone
+        if: always() && env.IPHONE_UDID != ''
+        run: >-
+          xcodebuild test
+          -project ios/FuehrerscheinVietDuc/FuehrerscheinVietDuc.xcodeproj
+          -scheme FuehrerscheinVietDuc -configuration Release
+          -destination "platform=iOS Simulator,id=$IPHONE_UDID"
+          -derivedDataPath "$RUNNER_TEMP/login-derived"
+          -resultBundlePath "$RUNNER_TEMP/iphone-login.xcresult"
+          CODE_SIGNING_ALLOWED=NO
+      - name: Keep native test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-login-diagnostics
+          path: |
+            ${{ runner.temp }}/ipad-login.xcresult
+            ${{ runner.temp }}/iphone-login.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
