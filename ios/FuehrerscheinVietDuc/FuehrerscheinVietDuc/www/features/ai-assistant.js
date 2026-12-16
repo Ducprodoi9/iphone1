@@ -177,7 +177,7 @@
     const u=d.usage||{};
     return `${u.used||0}/${u.limit||0} ${tx('Fragen heute','câu hôm nay')}`;
   }
-  function planText(d){return d.plan==='premium'?tx('AI Premium','AI nâng cao'):tx('AI Free','AI miễn phí');}
+  function planText(d){return tx('KI kostenlos','AI miễn phí');}
 
   function quickPrompts(){
     const items=lang()==='vi'?
@@ -201,7 +201,7 @@
       <header class="ai-header"><button type="button" class="ai-back">‹</button><div><b>${esc(tx('KI-Lernassistent','Trợ lý AI'))}</b><small>${esc(planText(d))} • ${esc(quotaText(d))}</small></div><span class="ai-status">AI</span></header>
       <main class="ai-main">
         <section class="ai-summary">
-          <div><b>${esc(planText(d))}</b><small>${esc(d.plan==='premium'&&d.premium_until?tx('bis ','đến ')+d.premium_until:tx('Tageslimit','hạn mức ngày'))}</small></div>
+          <div><b>${esc(planText(d))}</b><small>${esc(d.plan==='premium'&&d.premium_until?tx('Kontingent bis: ','Hạn mức đến: ')+d.premium_until:tx('Tageslimit','hạn mức ngày'))}</small></div>
           <div><b>${esc(String((d.usage||{}).remaining||0))}</b><small>${esc(tx('verbleibend','còn lại hôm nay'))}</small></div>
           <div><b>${esc(String(d.context_messages||0))}</b><small>${esc(tx('Kontext-Nachrichten','tin nhớ gần nhất'))}</small></div>
         </section>

@@ -30,7 +30,7 @@ test('adds one pair of feature cards and leaves original learning card intact',a
  assert.equal(c.requests.filter(x=>x.p==='system_config.php').length,1);
 });
 test('AI renders escaped markdown safely, backend premium expiry and quota',async t=>{
- const c=await setup(t);const root=await openAI(c);assert.ok(root.querySelector('h4'));assert.equal(root.querySelector('.ai-msg-bubble strong').textContent,'Dữ liệu thật');assert.equal(root.querySelector('.ai-msg-bubble img'),null);assert.match(root.textContent,/2026-12-31/);assert.match(root.textContent,/2\/20/);
+ const c=await setup(t);const root=await openAI(c);assert.ok(root.querySelector('h4'));assert.equal(root.querySelector('.ai-msg-bubble strong').textContent,'Dữ liệu thật');assert.equal(root.querySelector('.ai-msg-bubble img'),null);assert.match(root.textContent,/2026-12-31/);assert.match(root.textContent,/2\/20/);assert.match(root.textContent,/AI miễn phí/);assert.match(root.textContent,/Hạn mức đến:/);assert.doesNotMatch(root.textContent,/AI Premium/);
 });
 test('greeting is instant and does not consume a server chat request',async t=>{
  const c=await setup(t);const root=await openAI(c);submit(c.w,root,'xin chào');await flush();assert.equal(c.requests.filter(x=>x.p==='ai_chat.php').length,0);assert.match(root.querySelector('.ai-messages').textContent,/Chào bạn/);

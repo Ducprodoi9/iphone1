@@ -27,8 +27,14 @@ export function getDeviceId() {
 
 const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
-function friendlyNetworkMessage() {
-  return 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.';
+function friendlyNetworkMessage(timedOut = false) {
+  const vi = localStorage.getItem('ui_lang') === 'vi';
+  if (timedOut) return vi
+    ? 'Kết nối máy chủ quá thời gian. Vui lòng thử lại.'
+    : 'Zeitüberschreitung bei der Verbindung. Bitte erneut versuchen.';
+  return vi
+    ? 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+    : 'Verbindung zum Server fehlgeschlagen. Bitte Internetverbindung prüfen und erneut versuchen.';
 }
 
 export async function api(path: string, options: RequestInit = {}) {
@@ -73,9 +79,7 @@ export async function api(path: string, options: RequestInit = {}) {
       if (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500) {
         throw error;
       }
-      lastError = error?.name === 'AbortError'
-        ? new ApiError('Kết nối máy chủ quá thời gian. Vui lòng thử lại.')
-        : new ApiError(error?.message || friendlyNetworkMessage());
+      lastError = new ApiError(friendlyNetworkMessage(error?.name === 'AbortError'));
     } finally {
       window.clearTimeout(timeout);
     }

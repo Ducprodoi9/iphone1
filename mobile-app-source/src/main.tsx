@@ -249,7 +249,7 @@ function Login({ onOk }: { onOk: ()=>void }) {
       <label>{tx('Passwort', 'Mật khẩu')}</label>
       <input type="password" value={password} onChange={e=>setPassword(e.target.value)} />
       <button type="button" className="primary" onClick={submit}>{tx('Einloggen', 'Đăng nhập')}</button>
-      <div className="hint">{tx('Der Zugang wird von der Verwaltung bereitgestellt. In der App gibt es keine Käufe.', 'Tài khoản do quản trị viên cấp. Ứng dụng không có chức năng mua hàng hoặc thanh toán.')}<br/>{tx('Jedes Konto kann nur auf einem Gerät genutzt werden.', 'Mỗi tài khoản chỉ đăng nhập trên 1 thiết bị.')}</div>
+      <div className="hint">{tx('Der Zugang wird von der Verwaltung bereitgestellt. In der App gibt es keine Käufe.', 'Tài khoản do quản trị viên cấp. Ứng dụng không có chức năng mua hàng hoặc thanh toán.')}<br/>{tx('Wenn Ihr Gerät nicht freigegeben ist, kontaktieren Sie die Verwaltung.', 'Nếu thiết bị chưa được cấp quyền, hãy liên hệ quản trị.')}</div>
     </main>
   );
 }
