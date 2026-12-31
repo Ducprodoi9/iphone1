@@ -1,17 +1,21 @@
 (function(){
   'use strict';
-  const API='https://nguyenron.com/app-video.php', PREFIX='ron_route_grant_';
+  const API='https://nguyenron.com/app-video.php', PREFIX='ron_route_grant_v2_';
   const w=window,d=document;
-  const vi=()=>{try{return localStorage.getItem('ui_lang')!=='de'}catch(_){return true}};
+  const vi=()=>{try{return localStorage.getItem('ui_lang')==='vi'}catch(_){return true}};
   const t=(v,de)=>vi()?v:de;
   let panel=null, body=null, current=null, grant='', serial=0, modal=null;
-  let busy=false;
+  let busy=false, ownerToken='', ownerId=null;
+  const accountToken=()=>{try{return localStorage.getItem('token')||''}catch(_){return ''}};
+  const homeGrid=()=>d.querySelector('.app-shell .grid.cards-grid');
+  const authenticated=()=>!!accountToken()&&!d.querySelector('.login-page');
   const node=(tag,cls,text)=>{let n=d.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;};
   function button(label,cls,fn){const b=node('button',cls,label);b.type='button';b.addEventListener('click',fn);return b;}
-  function saved(id){try{return localStorage.getItem(PREFIX+id)||''}catch(_){return ''}}
-  function save(id,token){try{if(token)localStorage.setItem(PREFIX+id,token);else localStorage.removeItem(PREFIX+id)}catch(_){}}
+  function saved(id){try{return localStorage.getItem(PREFIX+ownerId+'_'+id)||''}catch(_){return ''}}
+  function save(id,token){try{if(token)localStorage.setItem(PREFIX+ownerId+'_'+id,token);else localStorage.removeItem(PREFIX+ownerId+'_'+id)}catch(_){}}
   function errorText(code){
     const m={
+      LOGIN_REQUIRED:t('Vui lòng đăng nhập lại để xem video.','Bitte erneut anmelden, um Videos anzusehen.'),
       WRONG_PASSWORD:t('Mật khẩu không đúng. Vui lòng thử lại.','Falsches Passwort. Bitte erneut versuchen.'),
       RATE_LIMITED:t('Bạn đã thử quá nhiều lần. Thử lại sau 10 phút.','Zu viele Versuche. Bitte in 10 Minuten erneut versuchen.'),
       NOT_CONFIGURED:t('Danh mục chưa được quản trị viên đặt mật khẩu.','Für diese Kategorie wurde noch kein Passwort eingerichtet.'),
@@ -21,21 +25,23 @@
     };return m[code]||t('Chưa tải được video. Vui lòng thử lại.','Videos konnten nicht geladen werden. Bitte erneut versuchen.');
   }
   async function call(action,data){
+    const auth=accountToken();if(!auth||auth!==ownerToken)throw {code:'LOGIN_REQUIRED'};
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const res=await fetch(API+'?action='+encodeURIComponent(action),{
         method:data?'POST':'GET',cache:'no-store',credentials:'omit',signal:controller.signal,
-        headers:data?{'Content-Type':'application/json','Accept':'application/json'}:{'Accept':'application/json'},
+        headers:{'Authorization':'Bearer '+auth,'Accept':'application/json',...(data?{'Content-Type':'application/json'}:{})},
         ...(data?{body:JSON.stringify(data)}:{})
       });
       let v;try{v=await res.json()}catch(_){throw {code:'SERVER_ERROR'}}
-      if(!res.ok||!v.ok)throw {code:v.code||'SERVER_ERROR'};
+      if(auth!==accountToken())throw {code:'LOGIN_REQUIRED'};
+      if(!res.ok||!v.ok)throw {code:v.code||((res.status===401||res.status===403)?'LOGIN_REQUIRED':'SERVER_ERROR')};
       return v;
     }catch(e){throw {code:e.code||'NETWORK'}}finally{clearTimeout(timer)}
   }
   function stopVideo(){if(!body)return;body.querySelectorAll('video').forEach(v=>{try{v.pause();v.removeAttribute('src');v.load()}catch(_){}})}
   function clearModal(){if(modal){modal.remove();modal=null}}
-  function close(){serial++;stopVideo();clearModal();if(panel)panel.remove();panel=null;body=null;grant='';current=null;busy=false}
+  function close(){serial++;stopVideo();clearModal();if(panel)panel.remove();panel=null;body=null;grant='';current=null;busy=false;ownerId=null;ownerToken=''}
   function header(title,back,refresh){
     const row=node('header','rv-header'), left=button('‹','rv-back',back);
     left.setAttribute('aria-label',t('Quay lại','Zurück'));
@@ -58,11 +64,13 @@
     dest.append(message(t('Đang tải danh mục…','Kategorien werden geladen…')));
     try{
       const r=await call('categories');if(!panel||id!==serial)return;
+      if(!Number.isInteger(r.accountId)||r.accountId<1)throw {code:'LOGIN_REQUIRED'};
+      ownerId=r.accountId;
       dest.replaceChildren(node('p','rv-subtitle',t('Chọn danh mục video','Videokategorie auswählen')));
       if(!r.categories.length)dest.append(message(t('Chưa có danh mục video.','Keine Videokategorien vorhanden.')));
       r.categories.forEach(c=>{
         const b=button('','rv-category',()=>selectCategory(c));
-        const icon=node('span','rv-lock','🔒'), info=node('div','rv-category-info');info.append(node('strong','',c.name),node('small','',c.count+' '+t('video','Videos')));
+        const icon=node('span','rv-lock',c.configured?'🔒':'🔓'), info=node('div','rv-category-info');info.append(node('strong','',c.name),node('small','',c.count+' '+t('video','Videos')));
         if(c.description)info.append(node('small','rv-description',c.description));
         b.append(icon,info,node('span','rv-chevron','›'));dest.append(b);
       });
@@ -70,7 +78,20 @@
   }
   async function selectCategory(c){
     if(busy||!panel)return;
-    if(!c.configured){passwordDialog(c,errorText('NOT_CONFIGURED'),true);return}
+    if(!c.configured){
+      busy=true;const id=++serial;
+      try{
+        const r=await call('unlock',{category:c.id,password:'',remember:false});
+        if(!panel||id!==serial)return;
+        save(c.id,'');grant=r.token;current=c;busy=false;await showList(c);
+      }catch(e){
+        if(!panel||id!==serial)return;
+        busy=false;
+        if(e.code==='WRONG_PASSWORD'){passwordDialog({...c,configured:true});return}
+        await categories();if(panel&&body)body.prepend(message(errorText(e.code)));
+      }
+      return;
+    }
     const token=c.allowRemember?saved(c.id):'';
     if(!c.allowRemember)save(c.id,'');
     if(token){current=c;grant=token;await showList(c,true)}
@@ -113,7 +134,7 @@
       const r=await call('list',{token:grant});if(!panel||id!==serial)return;
       busy=false;dest.replaceChildren();let items=r.videos||[];
       const search=node('input','rv-search');search.type='search';search.placeholder=t('Tìm kiếm video…','Videos suchen…');
-      const meta=node('div','rv-list-header');meta.append(search,button(t('Khóa','Sperren'),'rv-lock-button',()=>{save(c.id,'');grant='';categories()}));dest.append(meta);
+      const meta=node('div','rv-list-header');meta.append(search);if(c.configured)meta.append(button(t('Khóa','Sperren'),'rv-lock-button',()=>{save(c.id,'');grant='';categories()}));dest.append(meta);
       const player=node('section','rv-player-slot');dest.append(player);
       const list=node('div','rv-video-list');dest.append(list);
       function render(){
@@ -131,7 +152,7 @@
       }
       search.addEventListener('input',render);render();
     }catch(e){if(!panel||id!==serial)return;busy=false;
-      if(e.code==='LOCKED'){save(c.id,'');grant='';await categories();passwordDialog(c,remembered?'':errorText(e.code))}
+      if(e.code==='LOCKED'){save(c.id,'');grant='';await categories();if(c.configured)passwordDialog(c,remembered?'':errorText(e.code))}
       else dest.replaceChildren(message(errorText(e.code),()=>showList(c)));
     }
   }
@@ -153,22 +174,40 @@
       slot.replaceChildren(video,name);if(v.description)slot.append(node('p','rv-player-description',v.description));
       slot.scrollIntoView({block:'start',behavior:'smooth'});
     }catch(e){if(!panel||id!==serial)return;
-      if(e.code==='LOCKED'){save(c.id,'');grant='';await categories();passwordDialog(c,errorText(e.code))}
+      if(e.code==='LOCKED'){save(c.id,'');grant='';await categories();if(c.configured)passwordDialog(c,errorText(e.code))}
       else slot.replaceChildren(message(errorText(e.code),()=>play(c,v,slot)));
     }
   }
   function open(){
-    if(panel)return;
+    if(panel||!authenticated()||!homeGrid())return;
+    ownerToken=accountToken();ownerId=null;
     panel=node('section','rv-screen');panel.setAttribute('aria-label',t('Kho video đường thi','Prüfungsstrecken'));
-    d.body.append(panel);categories();
+    const host=homeGrid().closest('.app-shell');
+    host.append(panel);categories();
   }
   function inject(){
-    const login=d.querySelector('.login-page');
-    if(!login||login.querySelector('.rv-login-button'))return;
-    const primary=login.querySelector('button.primary')||Array.from(login.querySelectorAll('button')).find(b=>/Einloggen|Đăng nhập|Anmelden/i.test(b.textContent||''));
-    if(!primary)return;
-    const b=button('','rv-login-button',open);const icon=node('span','rv-login-icon','▶');const text=node('span');text.append(node('strong','',t('Video đường thi','Prüfungsstrecken')),node('small','',t('Prüfungsstrecken','Video đường thi')));b.append(icon,text);primary.insertAdjacentElement('afterend',b);
+    if(panel&&(!panel.isConnected||!authenticated()||ownerToken!==accountToken()))close();
+    const grid=homeGrid();
+    const existing=d.getElementById('rv-home-card');
+    if(!grid||!authenticated()){
+      if(existing)existing.remove();
+      return;
+    }
+    if(existing&&existing.parentElement!==grid)existing.remove();
+    const card=grid.querySelector('#rv-home-card');
+    if(card){
+      if(grid.lastElementChild!==card)grid.append(card);
+      return;
+    }
+    const b=button('','home-card rv-home-card',open);b.id='rv-home-card';
+    b.append(node('span','rv-home-icon','▶'),node('b','',t('Video đường thi','Prüfungsstrecken')),node('small','',t('Xem video các tuyến đường thi','Videos der Prüfungsstrecken')));
+    grid.append(b);
   }
-  function start(){inject();new MutationObserver(inject).observe(d.getElementById('root')||d.body,{subtree:true,childList:true})}
+  function start(){
+    inject();
+    new MutationObserver(inject).observe(d.getElementById('root')||d.body,{subtree:true,childList:true});
+    w.addEventListener('storage',inject);w.addEventListener('focus',inject);
+    w.addEventListener('pagehide',close);
+  }
   if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
